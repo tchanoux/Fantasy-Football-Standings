@@ -1,86 +1,92 @@
 
 import os
 import base64
-import xml.etree.ElementTree as ET
-from collections import defaultdict
-
-import pandas as pd
 import requests
+import pandas as pd
+import xml.etree.ElementTree as ET
+
+from collections import defaultdict
+from requests.auth import HTTPBasicAuth
 from nacl.public import PublicKey, SealedBox
 
 
 # --------------------------------------------------
-# SETTINGS AND CREDENTIALS
+# CONFIGURATION: Read credentials from GitHub Secrets
 # --------------------------------------------------
 
-YAHOO_CLIENT_ID = os.environ["YAHOO_CLIENT_ID"]
-YAHOO_CLIENT_SECRET = os.environ["YAHOO_CLIENT_SECRET"]
-YAHOO_REFRESH_TOKEN = os.environ["YAHOO_REFRESH_TOKEN"]
+CLIENT_ID = os.environ["YAHOO_CLIENT_ID"]
+CLIENT_SECRET = os.environ["YAHOO_CLIENT_SECRET"]
 LEAGUE_KEY = os.environ["YAHOO_LEAGUE_KEY"]
-GITHUB_TOKEN = os.environ["GH_SECRETS_TOKEN"]
+REFRESH_TOKEN = os.environ["YAHOO_REFRESH_TOKEN"]
+GH_TOKEN = os.environ["GH_SECRETS_TOKEN"]
 
 GITHUB_REPO = "tchanoux/Fantasy-Football-Standings"
-TOTAL_WEEKS = 17
-
 YAHOO_TOKEN_URL = "https://api.login.yahoo.com/oauth2/get_token"
 YAHOO_API_BASE = "https://fantasysports.yahooapis.com/fantasy/v2"
-GITHUB_API_BASE = "https://api.github.com"
+TOTAL_WEEKS = 17
+
+NAMESPACE = "{http://fantasysports.yahooapis.com/fantasy/v2/base.rng}"
 
 
 # --------------------------------------------------
-# STEP 1: REFRESH YAHOO ACCESS TOKEN
+# STEP 1: Refresh Yahoo access token
 # --------------------------------------------------
 
-print("Connecting to Yahoo...")
+print("Authenticating with Yahoo...")
 
 token_response = requests.post(
     YAHOO_TOKEN_URL,
-    auth=(YAHOO_CLIENT_ID, YAHOO_CLIENT_SECRET),
+    auth=HTTPBasicAuth(CLIENT_ID, CLIENT_SECRET),
     data={
         "grant_type": "refresh_token",
-        "refresh_token": YAHOO_REFRESH_TOKEN,
+        "redirect_uri": "oob",
+        "refresh_token": REFRESH_TOKEN,
     },
     timeout=30,
 )
 
-token_response.raise_for_status()
-token_data = token_response.json()
+if not token_response.ok:
+    raise RuntimeError(
+        f"Yahoo authentication failed: "
+        f"HTTP {token_response.status_code}: {token_response.text[:500]}"
+    )
 
-access_token = token_data["access_token"]
+token_data = token_response.json()
+ACCESS_TOKEN = token_data["access_token"]
 
 print("Yahoo authentication successful.")
 
 
 # --------------------------------------------------
-# STEP 2: SAVE ROTATED REFRESH TOKEN TO GITHUB
+# STEP 2: Save a rotated refresh token if Yahoo sends one
 # --------------------------------------------------
 
 new_refresh_token = token_data.get("refresh_token")
 
-if new_refresh_token and new_refresh_token != YAHOO_REFRESH_TOKEN:
+if new_refresh_token and new_refresh_token != REFRESH_TOKEN:
     print("Yahoo issued a new refresh token. Updating GitHub Secret...")
 
     headers = {
+        "Authorization": f"Bearer {GH_TOKEN}",
         "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {GITHUB_TOKEN}",
         "X-GitHub-Api-Version": "2022-11-28",
     }
 
-    public_key_url = (
-        f"{GITHUB_API_BASE}/repos/{GITHUB_REPO}"
+    key_url = (
+        f"https://api.github.com/repos/{GITHUB_REPO}"
         "/actions/secrets/public-key"
     )
 
-    key_response = requests.get(
-        public_key_url, headers=headers, timeout=30
-    )
+    key_response = requests.get(key_url, headers=headers, timeout=30)
     key_response.raise_for_status()
+
     key_data = key_response.json()
 
-    public_key = PublicKey(base64.b64decode(key_data["key"]))
-    sealed_box = SealedBox(public_key)
+    public_key = PublicKey(
+        base64.b64decode(key_data["key"])
+    )
 
-    encrypted_value = sealed_box.encrypt(
+    encrypted_value = SealedBox(public_key).encrypt(
         new_refresh_token.encode("utf-8")
     )
 
@@ -88,13 +94,13 @@ if new_refresh_token and new_refresh_token != YAHOO_REFRESH_TOKEN:
         encrypted_value
     ).decode("utf-8")
 
-    secret_url = (
-        f"{GITHUB_API_BASE}/repos/{GITHUB_REPO}"
+    update_url = (
+        f"https://api.github.com/repos/{GITHUB_REPO}"
         "/actions/secrets/YAHOO_REFRESH_TOKEN"
     )
 
     update_response = requests.put(
-        secret_url,
+        update_url,
         headers=headers,
         json={
             "encrypted_value": encrypted_value_b64,
@@ -102,101 +108,111 @@ if new_refresh_token and new_refresh_token != YAHOO_REFRESH_TOKEN:
         },
         timeout=30,
     )
-    update_response.raise_for_status()
 
-    print("GitHub refresh-token Secret updated.")
+    if update_response.status_code not in (201, 204):
+        raise RuntimeError(
+            "Could not update the Yahoo refresh-token GitHub Secret: "
+            f"HTTP {update_response.status_code}: "
+            f"{update_response.text[:500]}"
+        )
+
+    print("GitHub refresh-token Secret successfully updated.")
 
 
 # --------------------------------------------------
-# STEP 3: CONNECT TO YAHOO FANTASY FOOTBALL
+# STEP 3: Set up Yahoo API session
 # --------------------------------------------------
 
 session = requests.Session()
 session.headers.update({
-    "Authorization": f"Bearer {access_token}",
+    "Authorization": f"Bearer {ACCESS_TOKEN}",
     "Accept": "application/xml",
 })
 
-namespace = "{http://fantasysports.yahooapis.com/fantasy/v2/base.rng}"
-
-
-def yahoo_get(url):
+def get_yahoo_xml(url):
     response = session.get(url, timeout=30)
+
+    if response.status_code in (400, 404):
+        return None
+
     response.raise_for_status()
-    return ET.fromstring(response.text)
+
+    try:
+        return ET.fromstring(response.text)
+    except ET.ParseError:
+        return None
 
 
 # --------------------------------------------------
-# STEP 4: GET TEAMS
+# STEP 4: Get league teams
 # --------------------------------------------------
 
 print("Retrieving league teams...")
 
+teams_url = f"{YAHOO_API_BASE}/league/{LEAGUE_KEY}/teams"
+teams_xml = get_yahoo_xml(teams_url)
+
+if teams_xml is None:
+    raise RuntimeError("Could not retrieve the Yahoo league teams.")
+
 teams = []
 team_map = {}
 
-teams_url = (
-    f"{YAHOO_API_BASE}/league/{LEAGUE_KEY}/teams"
-)
+for team in teams_xml.findall(f".//{NAMESPACE}team"):
+    team_key = team.findtext(f"{NAMESPACE}team_key")
+    team_name = team.findtext(f"{NAMESPACE}name")
 
-teams_xml = yahoo_get(teams_url)
-
-for team in teams_xml.findall(f".//{namespace}team"):
-    key_node = team.find(f"{namespace}team_key")
-    name_node = team.find(f"{namespace}name")
-
-    if key_node is not None and name_node is not None:
-        team_key = key_node.text
-        team_name = name_node.text
-
+    if team_key and team_name:
         teams.append(team_key)
         team_map[team_key] = team_name
 
 if not teams:
     raise RuntimeError(
-        "No teams found. Check the Yahoo league key and API access."
+        "No teams were returned. Check your Yahoo league key and permissions."
     )
 
 print(f"Found {len(teams)} teams.")
 
 
 # --------------------------------------------------
-# STEP 5: GET WEEKLY SCORES
+# STEP 5: Retrieve weekly scores and matchups
 # --------------------------------------------------
+
+scores = defaultdict(dict)
+scoreboards = {}
+last_completed_week = 0
 
 print("Retrieving weekly scores...")
 
-scores = defaultdict(dict)
-last_completed_week = 0
-
 for week in range(1, TOTAL_WEEKS + 1):
+
     url = (
         f"{YAHOO_API_BASE}/league/{LEAGUE_KEY}"
         f"/scoreboard;week={week}"
     )
 
-    try:
-        root = yahoo_get(url)
-    except requests.HTTPError as error:
-        # A week may not be available yet.
-        if error.response is not None and error.response.status_code == 404:
-            continue
-        raise
+    root = get_yahoo_xml(url)
 
+    if root is None:
+        continue
+
+    scoreboards[week] = root
     week_has_data = False
 
-    for team in root.findall(f".//{namespace}team"):
-        key_node = team.find(f"{namespace}team_key")
+    for team in root.findall(f".//{NAMESPACE}team"):
+
+        team_key = team.findtext(f"{NAMESPACE}team_key")
+
         points_node = team.find(
-            f".//{namespace}team_points/{namespace}total"
+            f".//{NAMESPACE}team_points/{NAMESPACE}total"
         )
 
         if (
-            key_node is not None
+            team_key
             and points_node is not None
-            and points_node.text
+            and points_node.text is not None
         ):
-            scores[week][key_node.text] = float(points_node.text)
+            scores[week][team_key] = float(points_node.text)
             week_has_data = True
 
     if week_has_data:
@@ -206,53 +222,56 @@ print(f"Data available through Week {last_completed_week}.")
 
 
 # --------------------------------------------------
-# STEP 6: CALCULATE STANDINGS
+# STEP 6: Calculate regular-season standings
 # --------------------------------------------------
 
 wins = defaultdict(int)
 losses = defaultdict(int)
 points_for = defaultdict(float)
 
+
 # Weeks 1-11: Head-to-head scoring
+
 for week in range(1, min(12, last_completed_week + 1)):
-    url = (
-        f"{YAHOO_API_BASE}/league/{LEAGUE_KEY}"
-        f"/scoreboard;week={week}"
-    )
 
-    root = yahoo_get(url)
+    root = scoreboards.get(week)
 
-    for matchup in root.findall(f".//{namespace}matchup"):
-        matchup_teams = matchup.findall(f".//{namespace}team")
+    if root is None:
+        continue
+
+    for matchup in root.findall(f".//{NAMESPACE}matchup"):
+
+        matchup_teams = matchup.findall(f".//{NAMESPACE}team")
 
         if len(matchup_teams) != 2:
             continue
 
-        t1_node = matchup_teams[0].find(f"{namespace}team_key")
-        t2_node = matchup_teams[1].find(f"{namespace}team_key")
+        team1 = matchup_teams[0].findtext(f"{NAMESPACE}team_key")
+        team2 = matchup_teams[1].findtext(f"{NAMESPACE}team_key")
 
-        if t1_node is None or t2_node is None:
+        if not team1 or not team2:
             continue
 
-        t1 = t1_node.text
-        t2 = t2_node.text
+        score1 = scores[week].get(team1, 0)
+        score2 = scores[week].get(team2, 0)
 
-        s1 = scores[week].get(t1, 0)
-        s2 = scores[week].get(t2, 0)
+        points_for[team1] += score1
+        points_for[team2] += score2
 
-        points_for[t1] += s1
-        points_for[t2] += s2
+        if score1 > score2:
+            wins[team1] += 1
+            losses[team2] += 1
 
-        if s1 > s2:
-            wins[t1] += 1
-            losses[t2] += 1
-        elif s2 > s1:
-            wins[t2] += 1
-            losses[t1] += 1
+        elif score2 > score1:
+            wins[team2] += 1
+            losses[team1] += 1
 
 
-# Weeks 12-14: Top six teams by points get a win
+# Weeks 12-14: Top six receive a win;
+# bottom six receive a loss.
+
 for week in range(12, min(15, last_completed_week + 1)):
+
     ranked = sorted(
         scores[week].items(),
         key=lambda item: item[1],
@@ -262,6 +281,7 @@ for week in range(12, min(15, last_completed_week + 1)):
     top_six = {team for team, points in ranked[:6]}
 
     for team, points in ranked:
+
         points_for[team] += points
 
         if team in top_six:
@@ -271,26 +291,33 @@ for week in range(12, min(15, last_completed_week + 1)):
 
 
 # --------------------------------------------------
-# STEP 7: BUILD STANDINGS TABLE
+# STEP 7: Build standings table
 # --------------------------------------------------
 
 data = []
 
 for team in teams:
-    win_count = wins[team]
-    loss_count = losses[team]
-    pf = points_for[team]
 
-    games = win_count + loss_count
-    win_pct = round(win_count / games, 3) if games > 0 else 0
+    team_wins = wins[team]
+    team_losses = losses[team]
+    team_points = points_for[team]
+
+    games = team_wins + team_losses
+
+    win_pct = (
+        round(team_wins / games, 3)
+        if games > 0
+        else 0
+    )
 
     data.append({
         "Team": team_map[team],
-        "Wins": win_count,
-        "Losses": loss_count,
+        "Wins": team_wins,
+        "Losses": team_losses,
         "Win %": win_pct,
-        "Points For": round(pf, 1),
+        "Points For": round(team_points, 1),
     })
+
 
 df = pd.DataFrame(data)
 
@@ -303,18 +330,20 @@ df.insert(0, "Rank", range(1, len(df) + 1))
 
 
 # --------------------------------------------------
-# STEP 8: IDENTIFY PLAYOFF TEAMS
+# STEP 8: Determine playoff qualification
 # --------------------------------------------------
 
 df["Playoff Status"] = ""
 
-# Top four qualify automatically
+# Top four teams qualify automatically.
+
 df.loc[
     df["Rank"] <= 4,
     "Playoff Status"
 ] = "Clinched (Top 4)"
 
-# Two wild cards: highest points among remaining teams
+# Two wild cards: highest Points For among remaining teams.
+
 remaining = df[df["Rank"] > 4].copy()
 
 remaining = remaining.sort_values(
@@ -331,10 +360,16 @@ df.loc[
 
 
 # --------------------------------------------------
-# STEP 9: SAVE DASHBOARD DATA
+# STEP 9: Save updated dashboard data
 # --------------------------------------------------
 
-df.to_json("data.json", orient="records", indent=2)
+print("\nFinal standings:")
+print(df.to_string(index=False))
 
-print("\nStandings updated successfully!")
-print(df)
+df.to_json(
+    "data.json",
+    orient="records",
+    indent=2,
+)
+
+print("\ndata.json successfully updated!")
