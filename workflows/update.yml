@@ -2,8 +2,7 @@ name: Update Fantasy Data
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 14 * * 0'   # Sundays 9am EST (UTC 14)
+
 
 jobs:
   update-data:
