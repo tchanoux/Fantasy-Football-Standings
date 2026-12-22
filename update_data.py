@@ -1,5 +1,6 @@
 
 import os
+import json
 import base64
 import requests
 import pandas as pd
@@ -180,6 +181,8 @@ print(f"Found {len(teams)} teams.")
 
 scores = defaultdict(dict)
 scoreboards = {}
+weeks_with_data = set()
+final_weeks = set()
 last_completed_week = 0
 
 print("Retrieving weekly scores...")
@@ -217,6 +220,18 @@ for week in range(1, TOTAL_WEEKS + 1):
 
     if week_has_data:
         last_completed_week = week
+        weeks_with_data.add(week)
+
+        matchup_statuses = [
+        matchup.findtext(f"{NAMESPACE}status")
+        for matchup in root.findall(f".//{NAMESPACE}matchup")
+    ]
+
+    if (
+        matchup_statuses
+        and all(status == "postevent" for status in matchup_statuses)
+    ):
+        final_weeks.add(week)
 
 print(f"Data available through Week {last_completed_week}.")
 
@@ -360,8 +375,143 @@ df.loc[
 
 
 # --------------------------------------------------
-# STEP 9: Save updated dashboard data
+# STEP 9: Identify playoff teams and seeds
 # --------------------------------------------------
+
+# Top four teams retain their regular-season seeds.
+seed_by_name = {
+    row["Team"]: int(row["Rank"])
+    for _, row in df[df["Rank"] <= 4].iterrows()
+}
+
+# Wild cards receive seeds 5 and 6,
+# based on Points For among the remaining teams.
+for seed, team_name in enumerate(wildcards, start=5):
+    seed_by_name[team_name] = seed
+
+# Map Yahoo team keys to playoff seeds.
+playoff_seeds = {
+    team_key: seed_by_name[team_map[team_key]]
+    for team_key in teams
+    if team_map[team_key] in seed_by_name
+}
+
+
+# --------------------------------------------------
+# STEP 10: Calculate playoff rounds
+# --------------------------------------------------
+
+def rank_playoff_teams(team_keys, week):
+
+    # Include teams as soon as Yahoo reports their scores.
+    available_teams = [
+        team_key
+        for team_key in team_keys
+        if team_key in scores[week]
+    ]
+
+    ranked = sorted(
+        available_teams,
+        key=lambda team_key: (
+            -scores[week][team_key],
+            playoff_seeds[team_key]
+        )
+    )
+
+    return [
+        {
+            "team": team_map[team_key],
+            "seed": playoff_seeds[team_key],
+            "score": scores[week][team_key],
+        }
+        for team_key in ranked
+    ]
+
+# Week 15: Opening round (seeds 3-6)
+
+opening_teams = [
+    team_key
+    for team_key, seed in playoff_seeds.items()
+    if seed in (3, 4, 5, 6)
+]
+
+opening_results = rank_playoff_teams(opening_teams, 15)
+
+# Current projected qualifiers during live scoring.
+opening_projected = opening_results[:2]
+
+# Confirmed qualifiers only after Week 15 is final.
+opening_advancers = (
+    opening_results[:2]
+    if 15 in final_weeks and len(opening_results) == 4
+    else None
+)
+
+
+# Week 16: Semifinals (seeds 1-2 plus opening-round winners)
+
+semifinal_teams = [
+    team_key
+    for team_key, seed in playoff_seeds.items()
+    if seed in (1, 2)
+]
+
+if opening_advancers is not None:
+    semifinal_teams += [
+        next(
+            team_key
+            for team_key in opening_teams
+            if team_map[team_key] == advancer["team"]
+        )
+        for advancer in opening_advancers
+    ]
+
+semifinal_results = (
+    rank_playoff_teams(semifinal_teams, 16)
+    if opening_advancers is not None
+    else None
+)
+
+semifinal_advancers = (
+    semifinal_results[:2]
+    if semifinal_results is not None
+    else None
+)
+
+
+# Week 17: Championship
+
+finalists = []
+
+if semifinal_advancers is not None:
+    finalists = [
+        next(
+            team_key
+            for team_key in semifinal_teams
+            if team_map[team_key] == finalist["team"]
+        )
+        for finalist in semifinal_advancers
+    ]
+
+championship_results = (
+    rank_playoff_teams(finalists, 17)
+    if len(finalists) == 2
+    else None
+)
+
+champion = (
+    championship_results[0]
+    if championship_results is not None
+    else None
+)
+
+
+
+# --------------------------------------------------
+# STEP 11: Save updated dashboard data
+# --------------------------------------------------
+
+
 
 print("\nFinal standings:")
 print(df.to_string(index=False))
