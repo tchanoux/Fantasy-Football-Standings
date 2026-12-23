@@ -174,7 +174,7 @@ async function loadPlayoffs() {
             const div = document.createElement("div");
 
             div.className = "team" +
-                (projected ? " projected" : "");
+                (projected === "projected" ? " projected" : "");
 
             const left = document.createElement("div");
 
@@ -200,7 +200,9 @@ async function loadPlayoffs() {
             if (projected) {
                 const label = document.createElement("span");
                 label.className = "projected-label";
-                label.textContent = "PROJECTED";
+                label.textContent = projected === "confirmed"
+                    ? "ADVANCED"
+                    : "PROJECTED";
                 right.appendChild(label);
             }
 
@@ -237,13 +239,27 @@ async function loadPlayoffs() {
 
                 results.forEach(team => {
 
+                    
+                    
+                    
                     const isProjected = projected &&
                         projected.some(
-                            item => item.team === team.team
-                        );
+                          item => item.team === team.team
+                    );
+
+                    const isConfirmed = confirmed &&
+                        confirmed.some(
+                           item => item.team === team.team
+                    );
+
+                    const status = isConfirmed
+                        ? "confirmed"
+                        : isProjected
+                            ? "projected"
+                        : false;
 
                     section.appendChild(
-                        createTeam(team, isProjected)
+                        createTeam(team, status)
                     );
 
                 });
