@@ -235,6 +235,44 @@ for week in range(1, TOTAL_WEEKS + 1):
 
 print(f"Data available through Week {last_completed_week}.")
 
+# --------------------------------------------------
+# STEP 5B: Retrieve playoff scores for all teams
+# --------------------------------------------------
+
+print("Retrieving weekly playoff scores for all teams...")
+
+for week in range(15, 18):
+
+    url = (
+        f"{YAHOO_API_BASE}/league/{LEAGUE_KEY}"
+        f"/teams/stats;type=week;week={week}"
+    )
+
+    root = get_yahoo_xml(url)
+
+    if root is None:
+        continue
+
+    for team in root.findall(f".//{NAMESPACE}team"):
+
+        team_key = team.findtext(f"{NAMESPACE}team_key")
+
+        points_node = team.find(
+            f".//{NAMESPACE}team_points/{NAMESPACE}total"
+        )
+
+        if (
+            team_key
+            and points_node is not None
+            and points_node.text is not None
+        ):
+            scores[week].setdefault(
+                team_key,
+                float(points_node.text)
+            )
+
+print("Supplemental playoff scores retrieved!")
+
 
 # --------------------------------------------------
 # STEP 6: Calculate regular-season standings
