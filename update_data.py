@@ -223,15 +223,15 @@ for week in range(1, TOTAL_WEEKS + 1):
         weeks_with_data.add(week)
 
         matchup_statuses = [
-        matchup.findtext(f"{NAMESPACE}status")
-        for matchup in root.findall(f".//{NAMESPACE}matchup")
-    ]
+            matchup.findtext(f"{NAMESPACE}status")
+            for matchup in root.findall(f".//{NAMESPACE}matchup")
+        ]
 
-    if (
-        matchup_statuses
-        and all(status == "postevent" for status in matchup_statuses)
-    ):
-        final_weeks.add(week)
+        if (
+            matchup_statuses
+            and all(status == "postevent" for status in matchup_statuses)
+        ):
+            final_weeks.add(week)
 
 print(f"Data available through Week {last_completed_week}.")
 
