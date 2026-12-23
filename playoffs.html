@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fantasy Football Playoffs</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 30px 20px;
+    background: #101827;
+    color: #f1f5f9;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    max-width: 1100px;
+    margin: auto;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 35px;
+}
+
+header h1 {
+    font-size: 36px;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #94a3b8;
+}
+
+.status {
+    display: inline-block;
+    background: #1e293b;
+    padding: 9px 16px;
+    border-radius: 20px;
+    font-size: 13px;
+    margin-top: 12px;
+}
+
+.round {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 22px;
+    margin-bottom: 24px;
+}
+
+.round h2 {
+    margin-top: 0;
+    font-size: 21px;
+}
+
+.round-description {
+    color: #94a3b8;
+    font-size: 14px;
+    margin-bottom: 20px;
+}
+
+.team {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 15px;
+    margin: 9px 0;
+    background: #273449;
+    border-radius: 8px;
+}
+
+.team.projected {
+    border: 1px solid #22c55e;
+}
+
+.team-name {
+    font-weight: bold;
+}
+
+.team-info {
+    color: #94a3b8;
+    font-size: 13px;
+    margin-top: 5px;
+}
+
+.score {
+    font-size: 20px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.projected-label {
+    color: #4ade80;
+    font-size: 11px;
+    font-weight: bold;
+    margin-left: 8px;
+}
+
+.empty {
+    color: #94a3b8;
+    background: #273449;
+    padding: 20px;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.loading {
+    text-align: center;
+    color: #94a3b8;
+    padding: 40px;
+}
+
+footer {
+    text-align: center;
+    color: #64748b;
+    font-size: 12px;
+    margin-top: 30px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<header>
+    <h1>🏆 Fantasy Football Playoffs</h1>
+    <div class="subtitle">The Road to the Championship</div>
+    <div class="status" id="status">Loading playoff data...</div>
+</header>
+
+<main id="playoffs">
+    <div class="loading">Loading playoff standings...</div>
+</main>
+
+<footer>
+    Playoff scores update automatically as new data becomes available.
+</footer>
+
+</div>
+
+<script>
+
+async function loadPlayoffs() {
+
+    try {
+
+        const response = await fetch(
+            "playoff.json?t=" + Date.now()
+        );
+
+        if (!response.ok) {
+            throw new Error("Could not load playoff.json");
+        }
+
+        const data = await response.json();
+
+        document.getElementById("status").textContent =
+            "Live data loaded";
+
+        const container = document.getElementById("playoffs");
+
+        container.innerHTML = "";
+
+        function createTeam(team, projected) {
+
+            const div = document.createElement("div");
+
+            div.className = "team" +
+                (projected ? " projected" : "");
+
+            const left = document.createElement("div");
+
+            const name = document.createElement("div");
+            name.className = "team-name";
+            name.textContent = team.team;
+
+            const info = document.createElement("div");
+            info.className = "team-info";
+            info.textContent = "Seed #" + team.seed;
+
+            left.appendChild(name);
+            left.appendChild(info);
+
+            const right = document.createElement("div");
+
+            const score = document.createElement("span");
+            score.className = "score";
+            score.textContent = Number(team.score).toFixed(2);
+
+            right.appendChild(score);
+
+            if (projected) {
+                const label = document.createElement("span");
+                label.className = "projected-label";
+                label.textContent = "PROJECTED";
+                right.appendChild(label);
+            }
+
+            div.appendChild(left);
+            div.appendChild(right);
+
+            return div;
+        }
+
+        function createRound(title, description, results, projected) {
+
+            const section = document.createElement("section");
+            section.className = "round";
+
+            const heading = document.createElement("h2");
+            heading.textContent = title;
+
+            const detail = document.createElement("div");
+            detail.className = "round-description";
+            detail.textContent = description;
+
+            section.appendChild(heading);
+            section.appendChild(detail);
+
+            if (!results || results.length === 0) {
+
+                const empty = document.createElement("div");
+                empty.className = "empty";
+                empty.textContent = "Awaiting playoff results.";
+
+                section.appendChild(empty);
+
+            } else {
+
+                results.forEach(team => {
+
+                    const isProjected = projected &&
+                        projected.some(
+                            item => item.team === team.team
+                        );
+
+                    section.appendChild(
+                        createTeam(team, isProjected)
+                    );
+
+                });
+
+            }
+
+            container.appendChild(section);
+        }
+
+        createRound(
+            "🏈 Opening Round",
+            "Week 15 · Seeds 3–6 · Top two scorers advance",
+            data.opening_round.results,
+            data.opening_round.projected_advancers
+        );
+
+        createRound(
+            "⚔️ Semifinals",
+            "Week 16 · Top two seeds receive byes · Top two scorers advance",
+            data.semifinals.results,
+            data.semifinals.projected_advancers
+        );
+
+        createRound(
+            "🏆 Championship",
+            "Week 17 · The final two teams compete for the title",
+            data.championship.results,
+            data.championship.projected_champion
+                ? [data.championship.projected_champion]
+                : null
+        );
+
+    } catch (error) {
+
+        document.getElementById("status").textContent =
+            "Unable to load playoff data";
+
+        document.getElementById("playoffs").textContent =
+            error.message;
+
+    }
+
+}
+
+loadPlayoffs();
+
+setInterval(loadPlayoffs, 180000);
+
+</script>
+
+</body>
+</html>
