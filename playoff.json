@@ -42,6 +42,11 @@
         "score": 158.63
       },
       {
+        "team": "Bearnado",
+        "seed": 6,
+        "score": 145.0
+      },
+      {
         "team": "Won\u2019t You Be My Nabers",
         "seed": 5,
         "score": 128.18
@@ -59,16 +64,59 @@
         "score": 158.63
       },
       {
-        "team": "Won\u2019t You Be My Nabers",
-        "seed": 5,
-        "score": 128.18
+        "team": "Bearnado",
+        "seed": 6,
+        "score": 145.0
       }
     ],
-    "confirmed_advancers": null
+    "confirmed_advancers": [
+      {
+        "team": "Tebow Time!",
+        "seed": 3,
+        "score": 158.63
+      },
+      {
+        "team": "Bearnado",
+        "seed": 6,
+        "score": 145.0
+      }
+    ]
   },
   "semifinals": {
-    "results": null,
-    "projected_advancers": null,
+    "results": [
+      {
+        "team": "Hateful Greats",
+        "seed": 1,
+        "score": 0.0
+      },
+      {
+        "team": "Getcha Popcorn Ready",
+        "seed": 2,
+        "score": 0.0
+      },
+      {
+        "team": "Tebow Time!",
+        "seed": 3,
+        "score": 0.0
+      },
+      {
+        "team": "Bearnado",
+        "seed": 6,
+        "score": 0.0
+      }
+    ],
+    "projected_advancers": [
+      {
+        "team": "Hateful Greats",
+        "seed": 1,
+        "score": 0.0
+      },
+      {
+        "team": "Getcha Popcorn Ready",
+        "seed": 2,
+        "score": 0.0
+      }
+    ],
     "confirmed_advancers": null
   },
   "championship": {
