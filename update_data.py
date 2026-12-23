@@ -472,9 +472,17 @@ semifinal_results = (
     else None
 )
 
-semifinal_advancers = (
+semifinal_projected = (
     semifinal_results[:2]
     if semifinal_results is not None
+    else None
+)
+
+semifinal_advancers = (
+    semifinal_results[:2]
+    if 16 in final_weeks
+    and semifinal_results is not None
+    and len(semifinal_results) == 4
     else None
 )
 
@@ -523,3 +531,48 @@ df.to_json(
 )
 
 print("\ndata.json successfully updated!")
+
+
+# --------------------------------------------------
+# STEP 12: Save playoff dashboard data
+# --------------------------------------------------
+
+import json
+
+playoff_data = {
+    "weeks_with_data": sorted(weeks_with_data),
+    "final_weeks": sorted(final_weeks),
+
+    "opening_round": {
+        "results": opening_results,
+        "projected_advancers": opening_projected,
+        "confirmed_advancers": opening_advancers,
+    },
+
+    "semifinals": {
+        "results": semifinal_results,
+        "projected_advancers": semifinal_projected,
+        "confirmed_advancers": semifinal_advancers,
+    },
+
+    "championship": {
+        "results": championship_results,
+        "projected_champion": (
+            championship_results[0]
+            if championship_results
+            else None
+        ),
+        "champion": (
+            championship_results[0]
+            if 17 in final_weeks
+            and championship_results
+            and len(championship_results) == 2
+            else None
+        ),
+    },
+}
+
+with open("playoff.json", "w") as f:
+    json.dump(playoff_data, f, indent=2)
+
+print("\nplayoff.json successfully updated!")
