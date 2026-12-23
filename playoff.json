@@ -1,0 +1,79 @@
+{
+  "weeks_with_data": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "final_weeks": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "opening_round": {
+    "results": [
+      {
+        "team": "Tebow Time!",
+        "seed": 3,
+        "score": 158.63
+      },
+      {
+        "team": "Won\u2019t You Be My Nabers",
+        "seed": 5,
+        "score": 128.18
+      },
+      {
+        "team": "It\u2019s gonna be Maye",
+        "seed": 4,
+        "score": 85.78
+      }
+    ],
+    "projected_advancers": [
+      {
+        "team": "Tebow Time!",
+        "seed": 3,
+        "score": 158.63
+      },
+      {
+        "team": "Won\u2019t You Be My Nabers",
+        "seed": 5,
+        "score": 128.18
+      }
+    ],
+    "confirmed_advancers": null
+  },
+  "semifinals": {
+    "results": null,
+    "projected_advancers": null,
+    "confirmed_advancers": null
+  },
+  "championship": {
+    "results": null,
+    "projected_champion": null,
+    "champion": null
+  }
+}
